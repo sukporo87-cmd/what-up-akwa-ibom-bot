@@ -9,4 +9,15 @@ Disallow: /web/
 Disallow: /payment
 Disallow: /webhook
 
+# Game and TV addresses: signed-in screens, personal links and the game's own
+# requests. They live on play.whatsuptrivia.com.ng, not on this site.
+Disallow: /challenge/
+Disallow: /tv
+Disallow: /c/
+Disallow: /p/
+Disallow: /t/
+Disallow: /play.html
+Disallow: /webplay-console
+Disallow: /site/
+
 Sitemap: https://whatsuptrivia.com.ng/sitemap.xml

@@ -1,0 +1,12 @@
+# What's Up Trivia — play.whatsuptrivia.com.ng (web-play) and other app hosts.
+# Only the game's front page is for search engines. Everything else here is
+# a signed-in screen, a personal link (challenge invites, TV pairing) or an
+# address the game talks to.
+User-agent: *
+Allow: /$
+Allow: /media/
+Allow: /js/
+Allow: /manifest.webmanifest
+Disallow: /
+
+Sitemap: https://whatsuptrivia.com.ng/sitemap.xml

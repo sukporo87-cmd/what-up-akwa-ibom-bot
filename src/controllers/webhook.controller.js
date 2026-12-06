@@ -3576,7 +3576,7 @@ Type the code, or type SKIP to continue:`
     message += `━━━━━━━━━━━━━━━━\n\n`;
     
     message += `⏱️ *PROGRESSIVE TIMERS:*\n`;
-    message += `• Standard: 12 seconds per question\n`;
+    message += `• Standard: dynamic timed clock, shown on each question\n`;
     message += `• Suspicious play patterns may trigger reduced timers\n`;
     message += `• Play fairly to keep your full time!\n\n`;
     
