@@ -113,6 +113,12 @@
   .editbox textarea { min-height: 110px; resize: vertical; line-height: 1.6; }
   .editbox input:focus, .editbox textarea:focus { outline: none; border-color: var(--blue); }
   .edit-note { font-size: 11.5px; color: var(--text-dim); margin-top: 6px; }
+  .starpick { display: flex; gap: 4px; }
+  .starpick button { background: none; border: none; padding: 0 2px; font-size: 26px; line-height: 1; cursor: pointer; color: var(--border); transition: transform .1s; }
+  .starpick button.on { color: #fbbf24; }
+  .starpick button:hover { transform: scale(1.12); }
+  .starpick .sp-val { align-self: center; margin-left: 8px; font-size: 12.5px; color: var(--text-dim); }
+  .rating-was { margin-top: 8px; font-size: 12px; color: var(--text-dim); }
 
   .empty { text-align: center; color: var(--text-dim); padding: 60px 0; font-size: 14.5px; }
   .loading { text-align: center; color: var(--text-dim); padding: 48px 0; }
@@ -184,6 +190,20 @@ function stars(n) {
   return `<span class="stars">${out}</span>`;
 }
 
+function starPicker(id, rating) {
+  let b = '';
+  for (let i = 1; i <= 5; i++) b += `<button type="button" class="${i <= rating ? 'on' : ''}" onclick="pickStar(${id}, ${i})" aria-label="${i} star${i > 1 ? 's' : ''}">★</button>`;
+  return `<div class="starpick" id="er${id}" data-v="${rating}" data-was="${rating}">${b}<span class="sp-val" id="erv${id}">${rating} of 5</span></div>`;
+}
+
+function pickStar(id, v) {
+  const box = document.getElementById(`er${id}`);
+  box.dataset.v = v;
+  box.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', i < v));
+  const was = Number(box.dataset.was);
+  document.getElementById(`erv${id}`).textContent = v === was ? `${v} of 5` : `${v} of 5 (the player gave ${was})`;
+}
+
 function platformBadge(p) {
   const cls = p === 'whatsapp' ? 'b-wa' : p === 'telegram' ? 'b-tg' : 'b-web';
   return `<span class="badge ${cls}">${esc(p)}</span>`;
@@ -232,17 +252,19 @@ function card(r) {
     ${r.title ? `<div class="rtitle">${esc(r.title)}</div>` : ''}
     <div class="rbody">${esc(r.body)}</div>
     ${r.original_body ? `<details class="redited"><summary>Edited before approval — view original</summary><blockquote>${esc(r.original_title ? r.original_title + '\n\n' : '')}${esc(r.original_body)}</blockquote></details>` : ''}
+    ${r.original_rating != null && r.original_rating !== r.rating ? `<div class="rating-was">Rating changed before approval: the player gave ${r.original_rating}★, now ${r.rating}★</div>` : ''}
     ${r.verified && r.verified_achievement ? `<div class="meta-tech">🏅 ${esc(r.verified_achievement)}</div>` : ''}
     ${playerContext(r)}
     <div class="meta-tech">IP: ${esc(r.submitted_ip || '—')} · UA: ${esc((r.user_agent || '—').slice(0, 110))}</div>
     ${r.status === 'rejected' && r.reject_reason ? `<div class="reject-reason">Rejected: ${esc(r.reject_reason)}</div>` : ''}
 
     <div class="editbox" id="edit${r.id}">
+      ${isPending ? `<label>Rating</label>${starPicker(r.id, r.rating)}` : ''}
       <label for="et${r.id}">Title</label>
       <input id="et${r.id}" maxlength="80" value="${esc(r.title || '')}">
       <label for="eb${r.id}">Review text</label>
       <textarea id="eb${r.id}" maxlength="1000">${esc(r.body)}</textarea>
-      <div class="edit-note">Light copy-editing only — typos and clarity, not changing what they said. The original text stays on the record.</div>
+      <div class="edit-note">Light copy-editing only — typos and clarity, not changing what they said. Change the rating only when the player asks. The original text and rating stay on the record.</div>
       <div class="ractions">
         <button class="btn btn-approve" onclick="approve(${r.id}, true)">✓ Save edits &amp; approve</button>
         <button class="btn" onclick="toggleEdit(${r.id})">Cancel</button>
@@ -296,9 +318,14 @@ function toggleEdit(id) {
 async function approve(id, withEdits) {
   const payload = {};
   if (withEdits) {
-    payload.title = document.getElementById(`et${id}`).value;
-    payload.body = document.getElementById(`eb${id}`).value;
-    if (payload.body.trim().length < 20) { toast('Review text must be at least 20 characters', false); return; }
+    // Only what was actually changed, so a rating-only correction doesn't
+    // show as "Edited before approval".
+    const et = document.getElementById(`et${id}`), eb = document.getElementById(`eb${id}`);
+    if (et.value !== et.defaultValue) payload.title = et.value;
+    if (eb.value !== eb.defaultValue) payload.body = eb.value;
+    const pick = document.getElementById(`er${id}`);
+    if (pick && Number(pick.dataset.v) !== Number(pick.dataset.was)) payload.rating = Number(pick.dataset.v);
+    if (eb.value.trim().length < 20) { toast('Review text must be at least 20 characters', false); return; }
   }
   const r = await apiCall(`/reviews/${id}/approve`, { method: 'POST', body: JSON.stringify(payload) });
   if (r && r.success) { toast(`Review #${id} approved — it is now live`); load(); }

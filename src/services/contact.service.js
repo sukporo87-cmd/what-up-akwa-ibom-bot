@@ -12,6 +12,7 @@
 
 const pool = require('../config/database');
 const emailService = require('./email.service');
+const emailHtml = require('../utils/email-html');
 const { logger } = require('../utils/logger');
 
 const APP_URL = () => process.env.WEB_APP_URL || 'https://play.whatsuptrivia.com.ng';
@@ -47,12 +48,21 @@ class ContactService {
     /**
      * Deliver one message.
      * @param {object} user  full users row
-     * @param {object} msg   { text, subject?, html?, kind?, inApp? }  kind: 'transactional'|'marketing'
+     * @param {object} msg   { text, subject?, html?, bodyHtml?, kind?, inApp? }  kind: 'transactional'|'marketing'
      *                       inApp: 'direct'|'broadcast' keeps a copy for web-play's lobby
+     *                       bodyHtml: a formatted email body from the Messaging dashboard
+     *                       (Dec 10, 2026). It is cleaned here, goes inside the usual
+     *                       email frame, and the chat platforms get it as text.
      * @returns {Promise<{sent:boolean, channel:string, reason?:string}>}
      */
-    async send(user, { text, subject, html, kind = 'transactional', inApp = null }) {
+    async send(user, { text, subject, html, bodyHtml = null, bodyReady = false, kind = 'transactional', inApp = null }) {
         const channel = this.channelOf(user);
+        if (bodyHtml && !html) {
+            if (!bodyReady) bodyHtml = emailHtml.prepare(bodyHtml);
+            if (!text) text = emailHtml.toText(bodyHtml);
+        } else {
+            bodyHtml = null;
+        }
 
         if (channel === 'web') {
             if (!user.email) {
@@ -67,7 +77,7 @@ class ContactService {
                 to: user.email,
                 subject: subject || "What's Up Trivia",
                 text: this._strip(text),
-                html: html || this._html(text, kind === 'marketing' ? user.newsletter_token : null)
+                html: html || this._html(text, kind === 'marketing' ? user.newsletter_token : null, bodyHtml)
             });
             // Admin messages (Nov 20, 2026): a copy for web-play's lobby, kept
             // even when the email fails, so the player still sees it there.
@@ -95,6 +105,11 @@ class ContactService {
      * admin sees the truth rather than an inflated "sent" count.
      */
     async sendBulk(users, msg, { pauseEvery = 20, pauseMs = 1000 } = {}) {
+        // A formatted body is cleaned once, not once per player.
+        if (msg && msg.bodyHtml && !msg.html && !msg.bodyReady) {
+            const ready = emailHtml.prepare(msg.bodyHtml);
+            msg = { ...msg, bodyHtml: ready, bodyReady: true, text: msg.text || emailHtml.toText(ready) };
+        }
         const result = {
             sent: 0, failed: 0, skipped: 0,
             byChannel: { whatsapp: 0, telegram: 0, web: 0 },
@@ -132,9 +147,10 @@ class ContactService {
         return (text || '').replace(/\*([^*]+)\*/g, '$1');
     }
 
-    /** Chat text -> a readable email. Bold markers become <strong>. */
-    _html(text, unsubscribeToken) {
-        const body = (text || '')
+    /** Chat text -> a readable email. Bold markers become <strong>.
+     *  safeBody: an already-cleaned formatted body, used as it is. */
+    _html(text, unsubscribeToken, safeBody = null) {
+        const body = safeBody || (text || '')
             .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
             .replace(/\*([^*]+)\*/g, '<strong>$1</strong>')
             .replace(/\n/g, '<br>');

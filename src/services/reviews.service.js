@@ -85,6 +85,9 @@ class ReviewsService {
       CREATE INDEX IF NOT EXISTS idx_reviews_email
       ON reviews (LOWER(contact_email)) WHERE contact_email IS NOT NULL
     `);
+    // Dec 10, 2026: the player's own rating, kept when an admin corrects it
+    // before approval (set only then, like original_body).
+    await pool.query(`ALTER TABLE reviews ADD COLUMN IF NOT EXISTS original_rating INT`);
     this._schemaReady = true;
   }
 
@@ -397,6 +400,7 @@ class ReviewsService {
         display_name: r.display_name,
         platform: r.platform,
         rating: r.rating,
+        original_rating: r.original_rating,
         title: r.title,
         body: r.body,
         original_body: r.original_body,
@@ -427,27 +431,38 @@ class ReviewsService {
   // Approve — optionally with light edits. Edits preserve the original
   // text so "edit then approve" stays accountable (typo fixes, not
   // changing what someone said — the original is always in the record).
+  // The star rating can be corrected too (Dec 10, 2026), when the player
+  // asks, but only while the review is still pending; the player's own
+  // rating is kept in original_rating.
+  // Returns { id, rating, old_rating } or null when there is no such review.
   async approve(id, adminId, edits = {}) {
     await this.ensureSchema();
 
     const editingBody = typeof edits.body === 'string' && edits.body.trim().length >= 20;
     const editingTitle = typeof edits.title === 'string';
+    const newRating = Number(edits.rating);
+    const editingRating = Number.isInteger(newRating) && newRating >= 1 && newRating <= 5;
 
     const result = await pool.query(
-      `UPDATE reviews SET
+      `WITH prev AS (SELECT rating FROM reviews WHERE id = $1)
+       UPDATE reviews SET
          original_body  = CASE WHEN $3::boolean THEN COALESCE(original_body, body) ELSE original_body END,
          body           = CASE WHEN $3::boolean THEN $4 ELSE body END,
          original_title = CASE WHEN $5::boolean THEN COALESCE(original_title, title) ELSE original_title END,
          title          = CASE WHEN $5::boolean THEN NULLIF($6, '') ELSE title END,
+         original_rating = CASE WHEN $7::boolean AND status = 'pending' AND rating <> $8::int
+                                THEN COALESCE(original_rating, rating) ELSE original_rating END,
+         rating          = CASE WHEN $7::boolean AND status = 'pending' THEN $8::int ELSE rating END,
          status = 'approved', reject_reason = NULL,
          reviewed_at = NOW(), reviewed_by = $2
        WHERE id = $1 AND status IN ('pending','rejected','approved')
-       RETURNING id`,
+       RETURNING id, rating, (SELECT rating FROM prev) AS old_rating`,
       [id, adminId,
        editingBody, editingBody ? edits.body.trim().slice(0, 1000) : null,
-       editingTitle, editingTitle ? String(edits.title).trim().slice(0, 80) : null]
+       editingTitle, editingTitle ? String(edits.title).trim().slice(0, 80) : null,
+       editingRating, editingRating ? newRating : null]
     );
-    return result.rows.length > 0;
+    return result.rows[0] || null;
   }
 
   async reject(id, adminId, reason) {

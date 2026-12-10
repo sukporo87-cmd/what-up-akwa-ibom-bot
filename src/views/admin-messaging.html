@@ -114,6 +114,45 @@ body{font-family:'DM Sans',sans-serif;background:#0a0e1a;color:#e2e8f0;min-heigh
 .toast-success{background:#059669;color:#fff}
 .toast-error{background:#dc2626;color:#fff}
 .preview-box{background:#0f1117;border:1px solid #2d3348;border-radius:8px;padding:16px;margin-top:12px;white-space:pre-wrap;font-size:14px;line-height:1.6;color:#cbd5e1;max-height:200px;overflow-y:auto}
+/* Formatted email (Dec 10, 2026) */
+[hidden]{display:none !important}
+.fmt-switch{display:flex;align-items:center;gap:10px;margin:-4px 0 12px;font-size:13px;color:#c4b5fd}
+.fmt-switch label{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-weight:600}
+.fmt-switch input{width:16px;height:16px;accent-color:#8b5cf6;cursor:pointer}
+.fmt-wrap{margin-bottom:16px}
+.fmt-bar{display:flex;flex-wrap:wrap;gap:4px;padding:6px;background:#0f1117;border:1px solid #2d3348;border-bottom:none;border-radius:8px 8px 0 0}
+.fmt-bar button{min-width:34px;height:32px;padding:0 10px;background:#1a1d2e;border:1px solid #2d3348;border-radius:6px;color:#e2e8f0;
+  font-family:inherit;font-size:13px;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s}
+.fmt-bar button:hover:not(:disabled){background:#262a40;border-color:#8b5cf6}
+.fmt-bar button:disabled{opacity:.35;cursor:default}
+.fmt-bar button.on{background:#8b5cf6;border-color:#8b5cf6;color:#fff}
+.fmt-bar .fmt-sep{width:1px;background:#2d3348;margin:3px 4px}
+.fmt-bar .fmt-src{margin-left:auto}
+.fmt-visual{min-height:200px;max-height:460px;overflow-y:auto;padding:18px 20px;background:#fff;color:#374151;border:1px solid #2d3348;
+  border-radius:0 0 8px 8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;outline:none}
+.fmt-visual:focus{border-color:#8b5cf6}
+.fmt-visual:empty:before{content:attr(data-placeholder);color:#9ca3af}
+.fmt-visual h1,.fmt-visual h2,.fmt-visual h3{color:#111827;margin:0 0 10px;line-height:1.3}
+.fmt-visual h2{font-size:20px}.fmt-visual h1{font-size:24px}.fmt-visual h3{font-size:17px}
+.fmt-visual p{margin:0 0 12px}.fmt-visual ul,.fmt-visual ol{margin:0 0 12px;padding-left:22px}
+.fmt-visual a{color:#6d28d9}
+.fmt-visual a.wut-button{display:inline-block;background:#6d28d9;color:#fff;text-decoration:none;padding:10px 22px;border-radius:8px;font-weight:600;font-size:14px}
+.fmt-visual blockquote{margin:0 0 12px;padding:8px 12px;border-left:3px solid #c4b5fd;background:#f5f3ff}
+.fmt-visual img{max-width:100%}
+.fmt-source{width:100%;min-height:240px;padding:14px;background:#0f1117;border:1px solid #2d3348;border-radius:0 0 8px 8px;color:#a5f3fc;
+  font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;line-height:1.55;resize:vertical}
+.fmt-source:focus{outline:none;border-color:#8b5cf6}
+.fmt-preview{margin-top:14px;background:#0f1117;border:1px solid #2d3348;border-radius:10px;padding:12px}
+.fmt-ph{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12px;font-weight:600;color:#94a3b8;
+  text-transform:uppercase;letter-spacing:.04em;margin:2px 2px 8px}
+.fmt-ph span{text-transform:none;letter-spacing:0;font-weight:400;color:#64748b}
+.fmt-frame{display:block;width:100%;height:320px;border:none;border-radius:8px;background:#f9fafb}
+.fmt-text{margin-top:4px;padding:12px 14px;background:#1a1d2e;border:1px solid #2d3348;border-radius:8px;font-size:13.5px;line-height:1.6;
+  color:#cbd5e1;white-space:pre-wrap;word-break:break-word;max-height:220px;overflow-y:auto}
+.fmt-text-head{margin-top:14px}
+.md-email{margin-top:14px}
+.md-email iframe{display:block;width:100%;height:360px;border:none;border-radius:10px;background:#f9fafb}
+@media(max-width:560px){.fmt-bar .fmt-src{margin-left:0}.fmt-visual{padding:14px}}
 @media(max-width:768px){
   .header{flex-direction:column;gap:12px}
   .stats-row{grid-template-columns:1fr 1fr}
@@ -318,6 +357,10 @@ body{font-family:'DM Sans',sans-serif;background:#0a0e1a;color:#e2e8f0;min-heigh
       <dl class="md-facts" id="mdFacts"></dl>
       <div class="md-error" id="mdError" hidden></div>
       <div class="md-text" id="mdText"></div>
+      <div class="md-email" id="mdEmail" hidden>
+        <div class="fmt-ph">The email <span>as it was sent</span></div>
+        <iframe id="mdEmailFrame" sandbox="allow-same-origin" title="The email as it was sent"></iframe>
+      </div>
     </div>
     <div class="md-actions">
       <button class="btn btn-primary" id="mdCopy" onclick="copyMessage()">📋 Copy message</button>
@@ -404,6 +447,7 @@ function selectUser(u) {
   const note = document.getElementById('directWebNote');
   if (wrap) wrap.style.display = isWeb ? '' : 'none';
   if (note) note.style.display = isWeb ? '' : 'none';
+  setFormattingAvailable('direct', isWeb);
   selectedUser = u;
   document.getElementById('searchResults').style.display = 'none';
   document.getElementById('userSearch').value = '';
@@ -426,20 +470,21 @@ function clearUser() {
 
 function updateSendBtn() {
   const btn = document.getElementById('sendDirectBtn');
-  const msg = document.getElementById('directMessage').value.trim();
+  const msg = messageText('direct').trim();
   btn.disabled = !selectedUser || !msg;
 }
 
 function updateCharCount(prefix) {
-  const el = document.getElementById(`${prefix}Message`);
-  document.getElementById(`${prefix}CharCount`).textContent = el.value.length;
+  const n = messageText(prefix).length;
+  document.getElementById(`${prefix}CharCount`).textContent = n;
+  const fc = document.getElementById(`${prefix}FmtCount`); if (fc) fc.textContent = n;
   if (prefix === 'direct') updateSendBtn();
 }
 
 // Direct Send
 async function sendDirect() {
   if (!selectedUser) return;
-  const msg = document.getElementById('directMessage').value.trim();
+  const msg = messageText('direct').trim();
   if (!msg) return;
   const isWeb = wutPlatform(selectedUser) === 'web';
   const subject = (document.getElementById('directSubject')?.value || '').trim();
@@ -452,13 +497,13 @@ async function sendDirect() {
   btn.disabled = true; btn.textContent = 'Sending...';
   try {
     const data = await api('/api/messaging/send-direct', {
-      method: 'POST', body: JSON.stringify({ phone: selectedUser.phone_number, message: msg,
+      method: 'POST', body: JSON.stringify({ phone: selectedUser.phone_number, ...messagePayload('direct'),
                              subject, kind: 'transactional', sentBy: 'admin' })
     });
     if (data?.success) {
       showToast(`Message sent to ${selectedUser.username || wutDisplayId(selectedUser)}`);
       const ds = document.getElementById('directSubject'); if (ds) ds.value = '';
-      document.getElementById('directMessage').value = '';
+      clearMessage('direct');
       clearUser(); loadStats();
     } else { showToast(data?.error || 'Failed to send', 'error'); }
   } catch (e) { showToast('Network error', 'error'); }
@@ -475,10 +520,15 @@ function onBroadcastPlatformChange() {
   const show = webAudiencePossible();
   document.getElementById('bcSubjectWrap').style.display = show ? '' : 'none';
   document.getElementById('bcWebNotice').style.display  = show ? '' : 'none';
+  setFormattingAvailable('broadcast', show);
+  const head = document.getElementById('broadcastTextHead');
+  if (head) head.innerHTML = document.getElementById('bcPlatform').value === 'web'
+    ? 'Text version <span>web-play lobby</span>'
+    : 'Text version <span>WhatsApp, Telegram and the web-play lobby</span>';
 }
 
 async function sendBroadcast() {
-  const msg = document.getElementById('broadcastMessage').value.trim();
+  const msg = messageText('broadcast').trim();
   if (!msg) { showToast('Message is required', 'error'); return; }
 
   const needsSubject = webAudiencePossible();
@@ -494,7 +544,7 @@ async function sendBroadcast() {
   try {
     const data = await api('/api/messaging/broadcast', {
       method: 'POST',
-      body: JSON.stringify({ message: msg, subject, kind: 'marketing', filter, sentBy: 'admin' })
+      body: JSON.stringify({ ...messagePayload('broadcast'), subject, kind: 'marketing', filter, sentBy: 'admin' })
     });
     if (data?.success) {
       const by = data.byChannel || {};
@@ -509,7 +559,7 @@ async function sendBroadcast() {
       if (data.reasons && Object.keys(data.reasons).length) {
         console.log('Broadcast skip/failure reasons:', data.reasons);
       }
-      document.getElementById('broadcastMessage').value = '';
+      clearMessage('broadcast');
       document.getElementById('bcSubject').value = '';
       loadStats();
     } else { showToast(data?.error || 'Broadcast failed', 'error'); }
@@ -567,14 +617,14 @@ function applyTemplate(prefix) {
   const selId = prefix === 'direct' ? 'directTemplate' : 'broadcastTemplate';
   const tplId = parseInt(document.getElementById(selId).value);
   const tpl = templates.find(t => t.id === tplId);
-  if (tpl) document.getElementById(`${prefix}Message`).value = tpl.content;
+  if (tpl) setMessage(prefix, tpl.content);
   updateCharCount(prefix);
 }
 
 function useTemplate(id) {
   const tpl = templates.find(t => t.id === id);
   if (!tpl) return;
-  document.getElementById('directMessage').value = tpl.content;
+  setMessage('direct', tpl.content);
   updateCharCount('direct');
   switchTabByName('direct');
   showToast(`Template "${tpl.name}" loaded`);
@@ -629,7 +679,7 @@ async function deleteTemplate(id) {
 // Scheduling
 function showScheduleModal(context) {
   scheduleContext = context;
-  const msg = context === 'broadcast' ? document.getElementById('broadcastMessage').value : document.getElementById('directMessage').value;
+  const msg = messageText(context === 'broadcast' ? 'broadcast' : 'direct');
   document.getElementById('schedulePreview').textContent = msg || '(empty message)';
   const now = new Date(); now.setMinutes(now.getMinutes() + 30);
   document.getElementById('scheduleDateTime').value = now.toISOString().slice(0, 16);
@@ -641,12 +691,24 @@ function closeScheduleModal() { document.getElementById('scheduleModal').style.d
 async function confirmSchedule() {
   const dt = document.getElementById('scheduleDateTime').value;
   if (!dt) { showToast('Select a date/time', 'error'); return; }
-  const content = scheduleContext === 'broadcast' ? document.getElementById('broadcastMessage').value.trim() : document.getElementById('directMessage').value.trim();
+  const prefix = scheduleContext === 'broadcast' ? 'broadcast' : 'direct';
+  const content = messageText(prefix).trim();
   if (!content) { showToast('Message is empty', 'error'); return; }
+  // Web players get scheduled messages by email too, so the subject goes with it.
+  const subjectId = prefix === 'broadcast' ? 'bcSubject' : 'directSubject';
+  const subject = (document.getElementById(subjectId)?.value || '').trim();
+  const needsSubject = prefix === 'broadcast' ? webAudiencePossible() : (selectedUser && wutPlatform(selectedUser) === 'web');
+  if (needsSubject && !subject) {
+    showToast('A subject line is required when web users are included', 'error');
+    return;
+  }
 
+  const payload = messagePayload(prefix);
   const body = {
-    messageType: scheduleContext === 'broadcast' ? 'broadcast' : 'direct',
-    content,
+    messageType: prefix,
+    content: payload.message || '',
+    html: payload.html,
+    subject,
     scheduledFor: new Date(dt).toISOString(),
     createdBy: 'admin'
   };
@@ -797,6 +859,7 @@ function showMessage(m) {
   const err = document.getElementById('mdError');
   if (m.error_message) { err.hidden = false; err.textContent = 'Not delivered: ' + m.error_message; } else { err.hidden = true; }
   document.getElementById('mdText').textContent = text;
+  showSentEmail(meta.html || null);
   document.getElementById('mdCopyTo').hidden = !m.recipient_phone;
   document.getElementById('msgOverlay').classList.add('open');
   document.getElementById('mdCopy').focus();
@@ -855,6 +918,329 @@ function wutBadge(o){
   return '<span style="background:'+c[0]+';color:'+c[1]+';padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;">'
        + wutIcon(p)+' '+wutLabel(p)+'</span>';
 }
+</script>
+<script>
+/* ---- Formatted email (Dec 10, 2026) --------------------------------------
+   For messages that reach web players (by email), "Format the email" turns
+   the message box into an editor: bold, italic, underline, headings, lists,
+   links, buttons and a line, plus an HTML view for writing or pasting HTML.
+   The preview is the email exactly as the server will send it, and under it
+   the text version WhatsApp, Telegram and the web-play lobby get. The server
+   cleans the HTML again before anything is sent. */
+const fmtState = { direct: { source: false, timer: null }, broadcast: { source: false, timer: null } };
+const fmtEl = (p, k) => document.getElementById(p + k);
+
+function mountEmailEditor(p) {
+  const ta = fmtEl(p, 'Message');
+  const group = ta.closest('.form-group');
+  const sw = document.createElement('div');
+  sw.className = 'fmt-switch'; sw.id = p + 'FmtSwitch'; sw.hidden = true;
+  sw.innerHTML = `<label><input type="checkbox" id="${p}Fmt" onchange="toggleFormatting('${p}')"> ✉️ Format the email</label>`;
+  group.before(sw);
+
+  const wrap = document.createElement('div');
+  wrap.className = 'fmt-wrap'; wrap.id = p + 'FmtWrap'; wrap.hidden = true;
+  const b = (act, label, title) => `<button type="button" data-act="${act}" title="${title}" onmousedown="event.preventDefault()" onclick="fmtAction('${p}','${act}')">${label}</button>`;
+  wrap.innerHTML = `
+    <label style="display:block;font-size:13px;color:#94a3b8;margin-bottom:6px;font-weight:500">Message</label>
+    <div class="fmt-bar" id="${p}Bar">
+      ${b('bold', '<b>B</b>', 'Bold')}${b('italic', '<i>I</i>', 'Italic')}${b('underline', '<u>U</u>', 'Underline')}
+      <span class="fmt-sep"></span>
+      ${b('heading', 'Heading', 'Heading')}${b('ul', '• List', 'Bullet list')}${b('ol', '1. List', 'Numbered list')}${b('quote', '❝', 'Quote')}
+      <span class="fmt-sep"></span>
+      ${b('link', '🔗 Link', 'Link')}${b('button', '▶ Button', 'Button link')}${b('line', '―', 'Line')}${b('clear', 'Clear', 'Clear formatting')}
+      <button type="button" class="fmt-src" data-act="source" title="Edit the HTML" onclick="fmtAction('${p}','source')">&lt;/&gt; HTML</button>
+    </div>
+    <div class="fmt-visual" id="${p}Visual" contenteditable="true" data-placeholder="Write the email…"></div>
+    <textarea class="fmt-source" id="${p}Source" spellcheck="false" hidden placeholder="<p>Write or paste HTML here</p>"></textarea>
+    <div class="char-count"><span id="${p}FmtCount">0</span> characters</div>
+    <div class="fmt-preview">
+      <div class="fmt-ph">Email preview <span>as it will arrive</span></div>
+      <iframe class="fmt-frame" id="${p}Frame" sandbox="allow-same-origin" title="Email preview"></iframe>
+      <div class="fmt-ph fmt-text-head" id="${p}TextHead">Text version <span>${p === 'direct' ? 'web-play lobby' : 'WhatsApp, Telegram and the web-play lobby'}</span></div>
+      <div class="fmt-text" id="${p}TextOut"></div>
+    </div>`;
+  group.after(wrap);
+
+  const changed = () => { updateCharCount(p); previewSoon(p); };
+  fmtEl(p, 'Visual').addEventListener('input', changed);
+  fmtEl(p, 'Source').addEventListener('input', changed);
+  fmtEl(p, 'Visual').addEventListener('keyup', () => markActive(p));
+  fmtEl(p, 'Visual').addEventListener('mouseup', () => markActive(p));
+  fmtEl(p, 'Frame').addEventListener('load', () => fitFrame(fmtEl(p, 'Frame')));
+}
+
+function fmtOn(p) {
+  const box = fmtEl(p, 'Fmt'), sw = fmtEl(p, 'FmtSwitch');
+  return !!(box && sw && !sw.hidden && box.checked);
+}
+
+/* The HTML being written, from whichever view is open. */
+function currentHtml(p) {
+  return fmtState[p].source ? fmtEl(p, 'Source').value : fmtEl(p, 'Visual').innerHTML;
+}
+
+/* The message as text: what the length and "is it empty" checks use. */
+function messageText(p) {
+  if (!fmtOn(p)) return fmtEl(p, 'Message').value;
+  return htmlToChat(currentHtml(p));
+}
+
+/* What goes to the server: { message } or { html }. */
+function messagePayload(p) {
+  if (!fmtOn(p)) return { message: fmtEl(p, 'Message').value.trim() };
+  return { message: '', html: currentHtml(p) };
+}
+
+function setMessage(p, text) {
+  if (fmtOn(p)) {
+    const html = chatToHtml(text);
+    fmtEl(p, 'Visual').innerHTML = html;
+    fmtEl(p, 'Source').value = html;
+    previewSoon(p);
+  } else {
+    fmtEl(p, 'Message').value = text;
+  }
+}
+
+function clearMessage(p) {
+  fmtEl(p, 'Message').value = '';
+  fmtEl(p, 'Visual').innerHTML = '';
+  fmtEl(p, 'Source').value = '';
+  if (fmtOn(p)) previewSoon(p);
+  updateCharCount(p);
+}
+
+function setFormattingAvailable(p, yes) {
+  const sw = fmtEl(p, 'FmtSwitch');
+  if (!sw) return;
+  if (!yes && fmtEl(p, 'Fmt').checked) { fmtEl(p, 'Fmt').checked = false; toggleFormatting(p); }
+  sw.hidden = !yes;
+}
+
+function toggleFormatting(p) {
+  const on = fmtEl(p, 'Fmt').checked;
+  const group = fmtEl(p, 'Message').closest('.form-group');
+  if (on) {
+    const html = chatToHtml(fmtEl(p, 'Message').value);
+    fmtEl(p, 'Visual').innerHTML = html;
+    fmtEl(p, 'Source').value = html;
+    showSource(p, false);
+    group.hidden = true;
+    fmtEl(p, 'FmtWrap').hidden = false;
+    previewSoon(p, 0);
+  } else {
+    fmtEl(p, 'Message').value = htmlToChat(currentHtml(p));
+    group.hidden = false;
+    fmtEl(p, 'FmtWrap').hidden = true;
+  }
+  updateCharCount(p);
+}
+
+function showSource(p, source) {
+  const st = fmtState[p];
+  if (source && !st.source) {
+    // One block per line, so the HTML is easy to read and edit.
+    fmtEl(p, 'Source').value = fmtEl(p, 'Visual').innerHTML
+      .replace(/(<\/(?:p|h[1-4]|ul|ol|li|blockquote|div|table|tr)>|<hr[^>]*>)(?!\n)/g, '$1\n').trim();
+  }
+  if (!source && st.source) fmtEl(p, 'Visual').innerHTML = cleanForEditor(fmtEl(p, 'Source').value);
+  st.source = source;
+  fmtEl(p, 'Source').hidden = !source;
+  fmtEl(p, 'Visual').hidden = source;
+  fmtEl(p, 'Bar').querySelectorAll('button').forEach(btn => {
+    if (btn.dataset.act === 'source') btn.classList.toggle('on', source);
+    else btn.disabled = source;
+  });
+  (source ? fmtEl(p, 'Source') : fmtEl(p, 'Visual')).focus();
+}
+
+function fmtAction(p, act) {
+  if (act === 'source') { showSource(p, !fmtState[p].source); return; }
+  const ed = fmtEl(p, 'Visual');
+  ed.focus();
+  const run = (cmd, val) => document.execCommand(cmd, false, val);
+  const block = String(document.queryCommandValue('formatBlock') || '').toLowerCase();
+  switch (act) {
+    case 'bold': case 'italic': case 'underline': run(act); break;
+    case 'heading': run('formatBlock', block === 'h2' ? 'p' : 'h2'); break;
+    case 'quote': run('formatBlock', block === 'blockquote' ? 'p' : 'blockquote'); break;
+    case 'ul': run('insertUnorderedList'); break;
+    case 'ol': run('insertOrderedList'); break;
+    case 'line': run('insertHorizontalRule'); break;
+    case 'clear': run('removeFormat'); run('unlink'); run('formatBlock', 'p'); break;
+    case 'link': {
+      const range = keepRange(ed);
+      const picked = range && range.toString().trim();
+      const url = askUrl('Link address', 'https://');
+      if (!url) return;
+      putRange(ed, range);
+      if (picked) run('createLink', url);
+      else run('insertHTML', `<a href="${escAttr(url)}">${esc(url)}</a>&nbsp;`);
+      break;
+    }
+    case 'button': {
+      const range = keepRange(ed);
+      const label = prompt('Button text', 'Play now');
+      if (!label || !label.trim()) return;
+      const url = askUrl('Where the button goes', 'https://play.whatsuptrivia.com.ng');
+      if (!url) return;
+      putRange(ed, range);
+      run('insertHTML', `<p><a class="wut-button" href="${escAttr(url)}">${esc(label.trim())}</a></p><p><br></p>`);
+      break;
+    }
+  }
+  markActive(p);
+  updateCharCount(p);
+  previewSoon(p);
+}
+
+/* The caret survives the prompt() boxes. */
+function keepRange(ed) {
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return null;
+  const r = sel.getRangeAt(0);
+  return ed.contains(r.commonAncestorContainer) ? r.cloneRange() : null;
+}
+function putRange(ed, range) {
+  ed.focus();
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  if (range) sel.addRange(range);
+  else { const r = document.createRange(); r.selectNodeContents(ed); r.collapse(false); sel.addRange(r); }
+}
+
+function askUrl(question, start) {
+  const v = prompt(question, start);
+  if (v === null) return null;
+  const url = v.trim();
+  if (!url || url === 'https://') return null;
+  if (/^(https?:\/\/|mailto:|tel:)/i.test(url)) return url;
+  if (/^[\w.-]+\.[a-z]{2,}(\/.*)?$/i.test(url)) return 'https://' + url;
+  showToast('Links must start with https://, mailto: or tel:', 'error');
+  return null;
+}
+
+function markActive(p) {
+  const bar = fmtEl(p, 'Bar');
+  if (!bar || fmtState[p].source) return;
+  const q = (c) => { try { return document.queryCommandState(c); } catch (e) { return false; } };
+  const block = String(document.queryCommandValue('formatBlock') || '').toLowerCase();
+  const state = { bold: q('bold'), italic: q('italic'), underline: q('underline'), ul: q('insertUnorderedList'),
+                  ol: q('insertOrderedList'), heading: block === 'h2', quote: block === 'blockquote' };
+  bar.querySelectorAll('button[data-act]').forEach(btn => {
+    if (btn.dataset.act in state) btn.classList.toggle('on', !!state[btn.dataset.act]);
+  });
+}
+
+function previewSoon(p, wait = 450) {
+  clearTimeout(fmtState[p].timer);
+  fmtState[p].timer = setTimeout(() => renderPreview(p), wait);
+}
+
+async function renderPreview(p) {
+  if (!fmtOn(p)) return;
+  const data = await api('/api/messaging/email-preview', {
+    method: 'POST',
+    body: JSON.stringify({ html: currentHtml(p), kind: p === 'broadcast' ? 'marketing' : 'transactional' })
+  });
+  if (!data || !data.success) return;
+  fmtEl(p, 'Frame').srcdoc = data.html;
+  // Only WhatsApp and Telegram show *bold*; the lobby copy has the markers taken out.
+  const chat = p === 'broadcast' && document.getElementById('bcPlatform').value !== 'web';
+  const text = chat ? data.text : String(data.text || '').replace(/\*([^*\n]+)\*/g, '$1');
+  fmtEl(p, 'TextOut').textContent = text || '(empty message)';
+}
+
+function fitFrame(frame) {
+  try {
+    const doc = frame.contentDocument;
+    if (!doc || !doc.documentElement) return;
+    doc.querySelectorAll('a').forEach(a => a.addEventListener('click', e => e.preventDefault()));
+    frame.style.height = Math.min(Math.max(doc.documentElement.scrollHeight, 200), 1400) + 'px';
+  } catch (e) { /* the preview still shows, at its default height */ }
+}
+
+/* History: the formatted email, when there was one. */
+async function showSentEmail(html) {
+  const box = document.getElementById('mdEmail');
+  if (!html) { box.hidden = true; return; }
+  box.hidden = false;
+  const frame = document.getElementById('mdEmailFrame');
+  frame.srcdoc = '';
+  const data = await api('/api/messaging/email-preview', { method: 'POST', body: JSON.stringify({ html }) });
+  if (data && data.success) frame.srcdoc = data.html;
+}
+document.getElementById('mdEmailFrame').addEventListener('load', function () { fitFrame(this); });
+
+/* ---- conversions ---- */
+function escAttr(v) { return esc(v); }
+
+/* Chat text (with *bold*) -> HTML paragraphs. */
+function chatToHtml(text) {
+  return esc(String(text || '').replace(/\r\n?/g, '\n'))
+    .replace(/&#39;/g, "'")
+    .replace(/\*([^*\n]+)\*/g, '<strong>$1</strong>')
+    .split(/\n{2,}/).map(s => s.trim()).filter(Boolean)
+    .map(s => `<p>${s.replace(/\n/g, '<br>')}</p>`).join('');
+}
+
+/* HTML -> chat text, read from an inert copy (nothing in it loads or runs). */
+function htmlToChat(html) {
+  const doc = new DOMParser().parseFromString(`<body>${html || ''}</body>`, 'text/html');
+  const walk = (node) => {
+    if (node.nodeType === 3) return node.nodeValue.replace(/\s+/g, ' ');
+    if (node.nodeType !== 1) return '';
+    const tag = node.tagName.toLowerCase();
+    if (['script', 'style', 'head', 'title', 'img'].includes(tag)) return '';
+    const inner = Array.from(node.childNodes).map(walk).join('');
+    switch (tag) {
+      case 'br': return '\n';
+      case 'hr': return '\n\n';
+      case 'strong': case 'b': return inner.trim() && !inner.includes('\n') ? `*${inner.trim()}*` : inner;
+      case 'h1': case 'h2': case 'h3': case 'h4':
+        if (!inner.trim()) return '';
+        return inner.trim().includes('\n') ? `\n\n${inner}\n\n` : `\n\n*${inner.replace(/\*/g, '').trim()}*\n\n`;
+      case 'li': return `\n• ${inner.trim()}`;
+      case 'a': {
+        const href = (node.getAttribute('href') || '').replace(/^mailto:/i, '');
+        const label = inner.trim();
+        if (!href) return inner;
+        return !label || label === href ? href : `${label} (${href})`;
+      }
+      case 'p': case 'div': case 'blockquote': case 'ul': case 'ol': case 'table': case 'tr': case 'pre': case 'center':
+        return `\n\n${inner}\n\n`;
+      case 'td': case 'th': return inner + '  ';
+      default: return inner;
+    }
+  };
+  return walk(doc.body).replace(/ /g, ' ').split('\n').map(l => l.replace(/[ \t]+/g, ' ').trim()).join('\n')
+    .replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/* HTML typed in the HTML view, made safe to show in the editor on this page:
+   parsed inert, then anything that could run is removed. The server does
+   its own, stricter clean-up before sending. */
+function cleanForEditor(html) {
+  const doc = new DOMParser().parseFromString(`<body>${html || ''}</body>`, 'text/html');
+  doc.body.querySelectorAll('script,style,iframe,object,embed,form,input,button,textarea,select,link,meta,base,svg,math,frame,frameset')
+    .forEach(n => n.remove());
+  doc.body.querySelectorAll('*').forEach(el => {
+    Array.from(el.attributes).forEach(a => {
+      const name = a.name.toLowerCase();
+      const val = a.value.replace(/[\u0000- ]/g, '').toLowerCase();
+      if (name.startsWith('on') || name === 'srcdoc' || name === 'formaction'
+          || (['href', 'src', 'action', 'xlink:href'].includes(name) && /^(javascript|vbscript|data):/.test(val))) {
+        el.removeAttribute(a.name);
+      }
+    });
+  });
+  return doc.body.innerHTML;
+}
+
+mountEmailEditor('direct');
+mountEmailEditor('broadcast');
+try { document.execCommand('defaultParagraphSeparator', false, 'p'); } catch (e) { /* older browsers use <div> */ }
 </script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {

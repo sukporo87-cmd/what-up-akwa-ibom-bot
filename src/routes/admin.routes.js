@@ -8601,9 +8601,68 @@ router.get('/api/messaging/search-users', authenticateAdmin, async (req, res) =>
 });
 
 // Send direct message to a user
+// ---- Formatted emails (Dec 10, 2026) ----------------------------------------
+// The dashboard sends { message } as before, or { html } for a formatted
+// email. Either way the result is the text the chat platforms (and the
+// web-play lobby copy) get, and, for html, the cleaned email body.
+const emailHtml = require('../utils/email-html');
+function messageParts(body) {
+  const html = typeof body?.html === 'string' && body.html.trim() ? body.html : null;
+  const bodyHtml = html ? emailHtml.prepare(html) : null;
+  let text = typeof body?.message === 'string' ? body.message.trim() : '';
+  if (!text && bodyHtml) text = emailHtml.toText(bodyHtml);
+  return { bodyHtml: bodyHtml || null, text };
+}
+
+// Who a broadcast goes to. Used by Send Now and by scheduled broadcasts, so
+// the two can never disagree about the audience.
+function broadcastAudience(filter) {
+  // The columns the contact service needs (Nov 20, 2026). It was the phone
+  // number alone, so every web player looked as if they had no email and
+  // was skipped: broadcasts never reached web players at all.
+  let query = `SELECT id, phone_number, email, newsletter_opted_in, newsletter_unsubscribed_at, newsletter_token
+               FROM users WHERE phone_number IS NOT NULL`;
+  const params = [];
+
+  if (filter) {
+    if (filter.minGames) { params.push(filter.minGames); query += ` AND total_games_played >= $${params.length}`; }
+    if (filter.maxGames) { params.push(filter.maxGames); query += ` AND total_games_played <= $${params.length}`; }
+    if (filter.inactiveDays) {
+      params.push(filter.inactiveDays);
+      query += ` AND last_active < NOW() - INTERVAL '1 day' * $${params.length}`;
+    }
+    if (filter.hasEmail === true) query += ' AND email IS NOT NULL';
+    if (filter.hasEmail === false) query += ' AND email IS NULL';
+    // Three real channels. 'whatsapp' previously meant "not telegram", which
+    // silently swept in every web user and counted the failed send as delivered.
+    const contactSvc = require('../services/contact.service');
+    if (['whatsapp', 'telegram', 'web'].includes(filter.platform)) {
+      query += ` AND ${contactSvc.sqlFilter(filter.platform)}`;
+    }
+  }
+  return { query, params };
+}
+
+// POST /admin/api/messaging/email-preview  { html?, message?, kind? }
+// The email exactly as it will be sent (cleaned, in the usual frame), and the
+// text version the chat platforms get.
+router.post('/api/messaging/email-preview', authenticateAdmin, async (req, res) => {
+  try {
+    const { bodyHtml, text } = messageParts(req.body);
+    const contact = require('../services/contact.service');
+    const html = contact._html(text, req.body?.kind === 'marketing' ? 'preview' : null, bodyHtml);
+    res.json({ success: true, html, text });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 router.post('/api/messaging/send-direct', authenticateAdmin, async (req, res) => {
   try {
-    const { phone, message, subject, kind, sentBy } = req.body;
+    const { phone, subject, kind, sentBy } = req.body;
+    // A formatted email (Dec 10, 2026): the body arrives as html; the text
+    // version is made from it unless one was sent too.
+    const { bodyHtml, text: message } = messageParts(req.body);
     if (!phone || !message) return res.status(400).json({ error: 'Recipient and message required' });
 
     const MessagingService = require('../services/messaging.service');
@@ -8616,6 +8675,7 @@ router.post('/api/messaging/send-direct', authenticateAdmin, async (req, res) =>
 
     const outcome = await contact.send(ur.rows[0], {
       text: message,
+      bodyHtml, bodyReady: true,
       subject: subject || "A message from What's Up Trivia",
       kind: kind === 'marketing' ? 'marketing' : 'transactional',
       inApp: 'direct'
@@ -8632,7 +8692,8 @@ router.post('/api/messaging/send-direct', authenticateAdmin, async (req, res) =>
     `, [phone, message, sentBy || 'admin', JSON.stringify({
       channel: outcome.channel || null,
       subject: outcome.channel === 'web' ? (subject || "A message from What's Up Trivia") : undefined,
-      kind: kind === 'marketing' ? 'marketing' : 'transactional'
+      kind: kind === 'marketing' ? 'marketing' : 'transactional',
+      html: outcome.channel === 'web' && bodyHtml ? bodyHtml : undefined
     })]);
 
     res.json({ success: true, message: 'Message sent' });
@@ -8640,7 +8701,8 @@ router.post('/api/messaging/send-direct', authenticateAdmin, async (req, res) =>
     await pool.query(`
       INSERT INTO admin_message_log (message_type, recipient_phone, content, sent_by, status, error_message)
       VALUES ('direct', $1, $2, $3, 'failed', $4)
-    `, [req.body.phone, req.body.message, req.body.sentBy || 'admin', error.message]).catch(() => {});
+    `, [req.body.phone, (() => { try { return messageParts(req.body).text; } catch (e) { return req.body.message; } })(),
+        req.body.sentBy || 'admin', error.message]).catch(() => {});
     res.status(500).json({ error: error.message });
   }
 });
@@ -8648,33 +8710,11 @@ router.post('/api/messaging/send-direct', authenticateAdmin, async (req, res) =>
 // Broadcast message to all users or filtered set
 router.post('/api/messaging/broadcast', authenticateAdmin, async (req, res) => {
   try {
-    const { message, filter, sentBy } = req.body;
+    const { filter, sentBy } = req.body;
+    const { bodyHtml, text: message } = messageParts(req.body);
     if (!message) return res.status(400).json({ error: 'Message required' });
 
-    // The columns the contact service needs (Nov 20, 2026). It was the phone
-    // number alone, so every web player looked as if they had no email and
-    // was skipped: broadcasts never reached web players at all.
-    let query = `SELECT id, phone_number, email, newsletter_opted_in, newsletter_unsubscribed_at, newsletter_token
-                 FROM users WHERE phone_number IS NOT NULL`;
-    const params = [];
-
-    if (filter) {
-      if (filter.minGames) { params.push(filter.minGames); query += ` AND total_games_played >= $${params.length}`; }
-      if (filter.maxGames) { params.push(filter.maxGames); query += ` AND total_games_played <= $${params.length}`; }
-      if (filter.inactiveDays) {
-        params.push(filter.inactiveDays);
-        query += ` AND last_active < NOW() - INTERVAL '1 day' * $${params.length}`;
-      }
-      if (filter.hasEmail === true) query += ' AND email IS NOT NULL';
-      if (filter.hasEmail === false) query += ' AND email IS NULL';
-      // Three real channels. 'whatsapp' previously meant "not telegram", which
-      // silently swept in every web user and counted the failed send as delivered.
-      const contactSvc = require('../services/contact.service');
-      if (['whatsapp', 'telegram', 'web'].includes(filter.platform)) {
-        query += ` AND ${contactSvc.sqlFilter(filter.platform)}`;
-      }
-    }
-
+    const { query, params } = broadcastAudience(filter);
     const users = await pool.query(query, params);
 
     if (users.rows.length === 0) return res.json({ success: true, sent: 0, failed: 0, message: 'No matching users' });
@@ -8682,6 +8722,7 @@ router.post('/api/messaging/broadcast', authenticateAdmin, async (req, res) => {
     const contact = require('../services/contact.service');
     const outcome = await contact.sendBulk(users.rows, {
       text: message,
+      bodyHtml, bodyReady: true,
       subject: req.body.subject || "What's Up Trivia",
       kind: req.body.kind === 'transactional' ? 'transactional' : 'marketing',
       inApp: 'broadcast'
@@ -8693,7 +8734,8 @@ router.post('/api/messaging/broadcast', authenticateAdmin, async (req, res) => {
       INSERT INTO admin_message_log (message_type, recipient_count, content, sent_by, status, metadata)
       VALUES ('broadcast', $1, $2, $3, $4, $5)
     `, [users.rows.length, message, sentBy || 'admin', failed > 0 ? 'partial' : 'sent',
-        JSON.stringify({ sent, failed, filter: filter || {} })]);
+        JSON.stringify({ sent, failed, filter: filter || {},
+                         subject: req.body.subject || undefined, html: bodyHtml || undefined })]);
 
     res.json({ success: true, sent, failed, total: users.rows.length });
   } catch (error) {
@@ -8770,11 +8812,19 @@ router.delete('/api/messaging/templates/:id', authenticateAdmin, async (req, res
 // Schedule a message
 router.post('/api/messaging/schedule', authenticateAdmin, async (req, res) => {
   try {
-    const { messageType, recipientPhone, content, scheduledFor, filterCriteria, createdBy } = req.body;
+    const { messageType, recipientPhone, scheduledFor, filterCriteria, createdBy } = req.body;
+    // The text, and for a formatted email its cleaned body, plus the email
+    // subject: scheduled messages reach web players by email too (Dec 10, 2026).
+    const { bodyHtml, text: content } = messageParts({ message: req.body.content, html: req.body.html });
+    if (!content) return res.status(400).json({ error: 'Message is empty' });
+    await ensureScheduledEmailColumns();
     const result = await pool.query(`
-      INSERT INTO admin_scheduled_messages (message_type, recipient_phone, content, scheduled_for, filter_criteria, created_by)
-      VALUES ($1, $2, $3, $4, $5, $6) RETURNING *
-    `, [messageType, recipientPhone, content, scheduledFor, JSON.stringify(filterCriteria || {}), createdBy || 'admin']);
+      INSERT INTO admin_scheduled_messages (message_type, recipient_phone, content, scheduled_for, filter_criteria, created_by,
+                                            email_subject, email_html)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *
+    `, [messageType, recipientPhone, content, scheduledFor, JSON.stringify(filterCriteria || {}), createdBy || 'admin',
+        (typeof req.body.subject === 'string' && req.body.subject.trim()) ? req.body.subject.trim().slice(0, 200) : null,
+        bodyHtml]);
     res.json({ success: true, scheduled: result.rows[0] });
   } catch (error) { res.status(500).json({ error: error.message }); }
 });
@@ -8816,8 +8866,30 @@ router.get('/api/messaging/stats', authenticateAdmin, async (req, res) => {
 // ============================================
 // SCHEDULED MESSAGE EXECUTION (Background Job)
 // ============================================
+// Dec 10, 2026: scheduled messages go through the contact service, like Send
+// Now, so web players get them by email (with the subject and any formatting)
+// and a copy in their web-play lobby. Before, they were pushed at the web_
+// account id, never arrived, and were still counted as sent. Scheduled
+// broadcasts also use the same audience as Send Now (they ignored the
+// "max games" and "has email" filters).
+let scheduledEmailColumnsReady = null;
+function ensureScheduledEmailColumns() {
+  if (!scheduledEmailColumnsReady) {
+    scheduledEmailColumnsReady = pool.query(`
+      ALTER TABLE admin_scheduled_messages
+        ADD COLUMN IF NOT EXISTS email_subject TEXT,
+        ADD COLUMN IF NOT EXISTS email_html TEXT
+    `).catch(err => { scheduledEmailColumnsReady = null; throw err; });
+  }
+  return scheduledEmailColumnsReady;
+}
+
+let scheduledRunning = false;   // a long broadcast must not be picked up again a minute later
 const executeScheduledMessages = async () => {
+  if (scheduledRunning) return;
+  scheduledRunning = true;
   try {
+    await ensureScheduledEmailColumns();
     const pending = await pool.query(`
       SELECT * FROM admin_scheduled_messages
       WHERE status = 'pending' AND scheduled_for <= NOW()
@@ -8825,38 +8897,52 @@ const executeScheduledMessages = async () => {
     `);
     if (pending.rows.length === 0) return;
 
-    const MessagingService = require('../services/messaging.service');
-    const messagingService = new MessagingService();
+    const contact = require('../services/contact.service');
 
     for (const msg of pending.rows) {
       try {
+        const subject = msg.email_subject || undefined;
+        const bodyHtml = msg.email_html || null;   // cleaned when it was scheduled
         if (msg.message_type === 'direct' && msg.recipient_phone) {
-          await messagingService.sendMessage(msg.recipient_phone, msg.content);
+          const ur = await pool.query('SELECT * FROM users WHERE phone_number = $1 LIMIT 1', [msg.recipient_phone]);
+          if (ur.rows.length === 0) throw new Error('User not found');
+          const outcome = await contact.send(ur.rows[0], {
+            text: msg.content, bodyHtml, bodyReady: true,
+            subject: subject || "A message from What's Up Trivia",
+            kind: 'transactional', inApp: 'direct'
+          });
+          if (!outcome.sent) throw new Error(outcome.reason || 'Could not deliver the message');
           await pool.query("UPDATE admin_scheduled_messages SET status = 'sent', sent_at = NOW() WHERE id = $1", [msg.id]);
           await pool.query(`
             INSERT INTO admin_message_log (message_type, recipient_phone, content, sent_by, status, metadata)
             VALUES ('scheduled', $1, $2, $3, 'sent', $4)
-          `, [msg.recipient_phone, msg.content, msg.created_by, JSON.stringify({ scheduled_id: msg.id })]);
+          `, [msg.recipient_phone, msg.content, msg.created_by, JSON.stringify({
+            scheduled_id: msg.id, channel: outcome.channel || null,
+            subject: outcome.channel === 'web' ? (subject || "A message from What's Up Trivia") : undefined,
+            kind: 'transactional',
+            html: outcome.channel === 'web' && bodyHtml ? bodyHtml : undefined
+          })]);
         } else if (msg.message_type === 'broadcast') {
-          let q = 'SELECT phone_number FROM users WHERE phone_number IS NOT NULL';
-          const params = [];
-          const filter = msg.filter_criteria || {};
-          if (filter.minGames) { params.push(filter.minGames); q += ` AND total_games_played >= $${params.length}`; }
-          if (filter.inactiveDays) { params.push(filter.inactiveDays); q += ` AND last_active < NOW() - INTERVAL '1 day' * $${params.length}`; }
-          if (filter.platform === 'whatsapp') q += " AND phone_number NOT LIKE 'tg_%' AND phone_number NOT LIKE 'web_%'";
-          if (filter.platform === 'telegram') q += " AND phone_number LIKE 'tg_%'";
-          if (filter.platform === 'web') q += " AND phone_number LIKE 'web_%'";
-
-          const users = await pool.query(q, params);
-          let sent = 0, failed = 0;
-          for (const u of users.rows) {
-            try { await messagingService.sendMessage(u.phone_number, msg.content); sent++; if (sent % 20 === 0) await new Promise(r => setTimeout(r, 1000)); } catch (e) { failed++; }
-          }
+          let filter = msg.filter_criteria || {};
+          if (typeof filter === 'string') { try { filter = JSON.parse(filter); } catch (e) { filter = {}; } }
+          const { query, params } = broadcastAudience(filter);
+          const users = await pool.query(query, params);
+          const outcome = users.rows.length
+            ? await contact.sendBulk(users.rows, {
+                text: msg.content, bodyHtml, bodyReady: true,
+                subject: subject || "What's Up Trivia",
+                kind: 'marketing', inApp: 'broadcast'
+              })
+            : { sent: 0, failed: 0, skipped: 0 };
+          const sent = outcome.sent, failed = outcome.failed;
           await pool.query("UPDATE admin_scheduled_messages SET status = 'sent', sent_at = NOW() WHERE id = $1", [msg.id]);
           await pool.query(`
             INSERT INTO admin_message_log (message_type, recipient_count, content, sent_by, status, metadata)
             VALUES ('scheduled', $1, $2, $3, $4, $5)
-          `, [users.rows.length, msg.content, msg.created_by, failed > 0 ? 'partial' : 'sent', JSON.stringify({ scheduled_id: msg.id, sent, failed, filter })]);
+          `, [users.rows.length, msg.content, msg.created_by, failed > 0 ? 'partial' : 'sent', JSON.stringify({
+            scheduled_id: msg.id, sent, failed, skipped: outcome.skipped || 0, filter,
+            subject, html: bodyHtml || undefined
+          })]);
         }
       } catch (error) {
         await pool.query("UPDATE admin_scheduled_messages SET status = 'failed', error_message = $1 WHERE id = $2", [error.message, msg.id]);
@@ -8865,6 +8951,8 @@ const executeScheduledMessages = async () => {
     }
   } catch (error) {
     console.error('Scheduled message executor error:', error.message);
+  } finally {
+    scheduledRunning = false;
   }
 };
 
@@ -9291,7 +9379,8 @@ router.get('/api/reviews', authenticateAdmin, async (req, res) => {
   }
 });
 
-// POST /admin/api/reviews/:id/approve  { body?, title? } — optional light edits.
+// POST /admin/api/reviews/:id/approve  { body?, title?, rating? } — optional light edits.
+// rating (1-5) is applied only to a pending review; the player's own stays on the row.
 // Edits keep the original text on the row (original_body / original_title):
 // typo fixes are fine, rewriting what someone said is not, and the record
 // makes the difference visible.
@@ -9301,14 +9390,19 @@ router.post('/api/reviews/:id/approve', authenticateAdmin, async (req, res) => {
     const edits = {};
     if (typeof req.body?.body === 'string') edits.body = req.body.body;
     if (typeof req.body?.title === 'string') edits.title = req.body.title;
+    if (req.body?.rating !== undefined && req.body.rating !== null && req.body.rating !== '') edits.rating = req.body.rating;
 
     const ok = await reviewsService.approve(id, req.adminSession.admin_id, edits);
     if (!ok) return res.status(404).json({ success: false, error: 'Review not found' });
 
+    const detail = { review_id: id, edited: Object.keys(edits).length > 0 };
+    if (ok.old_rating != null && Number(ok.old_rating) !== Number(ok.rating)) {
+      detail.rating_changed = { from: Number(ok.old_rating), to: Number(ok.rating) };
+    }
     await adminAuthService.logActivity(
       req.adminSession.admin_id,
       'review_approved',
-      { review_id: id, edited: Object.keys(edits).length > 0 },
+      detail,
       getIpAddress(req),
       req.headers['user-agent']
     );
