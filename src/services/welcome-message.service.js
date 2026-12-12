@@ -35,23 +35,38 @@ class WelcomeMessageService {
 
     /**
      * Build the welcome message text.
+     * channel: 'web' gets "tap in the game" wording (it arrives by email);
+     * WhatsApp and Telegram get the keywords to type.
      */
-    buildMessage(user) {
+    buildMessage(user, channel = null) {
+        const web = channel === 'web';
         return `👋 Welcome, @${user.username}!\n\n` +
-            `Thanks for joining *What's Up Trivia* — Nigeria's premier and most exciting trivia game with real-money prizes! 🎉\n\n` +
+            `Thanks for joining *What's Up Trivia*, Nigeria's premier and most exciting trivia game with real-money prizes! 🎉\n\n` +
             `Here's what you can do:\n\n` +
-            `🎮 *Classic Mode* (Available Daily)\n` +
-            `Play 15-question rounds and compete for prizes of up to *₦50,000*.\n` +
-            `Type *PLAY* to get started.\n\n` +
+            `🎮 *Classic Mode* (available daily)\n` +
+            `Play 15-question rounds for prizes of up to *₦50,000*.\n` +
+            (web ? `Tap *Play Classic* in the game to get started.\n\n` : `Type *PLAY* to get started.\n\n`) +
             `🏆 *Sponsored Tournaments*\n` +
-            `Challenge the community for bigger prize pools in our weekly Friday tournaments and special sponsored events.\n` +
-            `Type *TOURNAMENTS* to see active competitions.\n\n` +
+            `Go for bigger prize pools in our weekly Friday tournaments and special sponsored events.\n` +
+            (web ? `Tap *Tournaments* in the game to see what's on.\n\n` : `Type *TOURNAMENTS* to see what's on.\n\n`) +
+            `⚔️ *Challenge a Friend*\n` +
+            `Take on your friends with the same questions and see who comes out on top. You can even put up a prize for the winner.\n` +
+            (web ? `Tap *Challenge a friend* in the game to send one.\n\n` : `Type *MENU* and choose *Challenge a Friend* to send one.\n\n`) +
+            `🎁 *Invite Friends, Earn Free Games*\n` +
+            `Every friend who signs up with your referral code gets a free Classic game to use within 24 hours, and for every 3 friends who join, you get a free Classic game too.\n` +
+            (user.referral_code
+                ? `Your referral code: *${user.referral_code}*\n` +
+                  (web ? `You'll always find it in *My Stats*.\n\n` : `Type *REFER* anytime to see it and your invites.\n\n`)
+                : (web ? `Your referral code is in *My Stats*.\n\n` : `Type *REFER* to get your code.\n\n`)) +
+            `📺 *What's Up Trivia TV*\n` +
+            `Play on the big screen, on your own or with the whole room using your phones. Now available on Android TV, Google TV and LG smart TVs.\n` +
+            `To get it, open the web browser on your smart TV, go to *whatsuptrivia.com.ng*, select *WUT TV* and follow the steps to install it.\n\n` +
             `📣 *Stay Connected*\n` +
             `Follow us for tournament updates, giveaways, promotions, and more:\n\n` +
             `• Instagram: @whatsuptrivia\n` +
             `• X (Twitter): @whatsuptrivia\n` +
             `• Facebook: @whatsuptrivia\n\n` +
-            `📋 Type *MENU* anytime to see all available options.\n\n` +
+            (web ? '' : `📋 Type *MENU* anytime to see all available options.\n\n`) +
             `Good luck, and have fun playing! 🎯\n\n` +
             `*Team What's Up Trivia* 🚀`;
     }
@@ -84,7 +99,7 @@ class WelcomeMessageService {
         for (const user of pending) {
             try {
                 const result = await contact.send(user, {
-                    text: this.buildMessage(user),
+                    text: this.buildMessage(user, contact.channelOf(user)),
                     subject: `Welcome to What's Up Trivia, @${user.username}`,
                     kind: 'transactional'   // onboarding, not marketing
                 });
